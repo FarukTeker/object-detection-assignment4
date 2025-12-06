@@ -1,0 +1,59 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# PyCharm
+.idea/
+
+# VS Code
+.vscode/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Output files - Oluşturulan çıktı dosyaları
+background_average.png
+detection_results.png
+detection_results_display.png
+tracking_video.mp4
+object_trajectory.png
+
+# Data folder - Görüntü verileri
+DATA/
+*.jpg
+*.jpeg
+*.png
+*.mp4
+*.avi
+
+# Zip files
+*.zip
+
+# PDF files
+*.pdf
