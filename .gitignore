@@ -44,6 +44,9 @@ detection_results_display.png
 tracking_video.mp4
 object_trajectory.png
 
+# Output folders - İşlem adımları klasörleri
+output/
+
 # Data folder - Görüntü verileri
 DATA/
 *.jpg

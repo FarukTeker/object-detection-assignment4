@@ -16,6 +16,23 @@ class ObjectDetector:
         self.image_files = sorted([f for f in os.listdir(data_folder) if f.endswith('.jpg')])
         self.background_avg = None  # Arka plan ortalaması
         
+        # İşlem adımları için klasörler oluştur
+        self.output_folders = {
+            'original': 'output/1_original',
+            'background_removed': 'output/2_background_removed',
+            'cleaned': 'output/3_cleaned',
+            'detected': 'output/4_detected'
+        }
+        self._create_output_folders()
+        
+    def _create_output_folders(self):
+        """Her işlem adımı için ayrı klasörler oluştur"""
+        for folder_path in self.output_folders.values():
+            os.makedirs(folder_path, exist_ok=True)
+        print("Çıktı klasörleri oluşturuldu:")
+        for key, path in self.output_folders.items():
+            print(f"  - {path}")
+        
     def load_images(self, color=False):
         """Veri klasöründen tüm görüntüleri yükle
         
@@ -70,7 +87,7 @@ class ObjectDetector:
         # Mevcut görüntüden arka planı çıkar
         diff = cv2.absdiff(image.astype(np.float32), background_avg)
         
-        # İkili maske elde etmek için eşikleme uygula
+        # İkili maske elde etmek için eşikleme uygula to eliminate small details after background subtraction We are keeping obvious foreground cahnges
         _, foreground_mask = cv2.threshold(diff.astype(np.uint8), threshold, 255, cv2.THRESH_BINARY)
         
         return foreground_mask
@@ -81,18 +98,18 @@ class ObjectDetector:
         
         Args:
             foreground_mask: İkili ön plan maskesi
-            kernel_size: Morfolojik kernel boyutu
+            kernel_size: Morfolojik kernel boyutu 5x5
             
         Returns:
             Temizlenmiş ikili maske
         """
-        # Morfolojik kernel oluştur (elips şeklinde)
+        # Morfolojik kernel oluştur (elips şeklinde) to track oval objects better
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel_size, kernel_size))
         
-        # Gürültüyü kaldırmak için erosion (aşındırma) uygula
+        # Gürültüyü kaldırmak için erosion (aşındırma) uygula to remove the small noise
         eroded = cv2.erode(foreground_mask, kernel, iterations=2)
         
-        # Nesne boyutunu geri kazandırmak için dilation (genişletme) uygula
+        # Nesne boyutunu geri kazandırmak için dilation (genişletme) uygula to restore object size after erosion
         dilated = cv2.dilate(eroded, kernel, iterations=3)
         
         return dilated
@@ -116,7 +133,7 @@ class ObjectDetector:
         # En büyük contour'u al (topun olduğunu varsayıyoruz)
         largest_contour = max(contours, key=cv2.contourArea)
         
-        # Merkezi bulmak için moment hesapla
+        # Merkezi bulmak için moment hesapla to find center calculation of center
         M = cv2.moments(largest_contour)
         
         if M["m00"] != 0:
@@ -127,7 +144,7 @@ class ObjectDetector:
             
         return (cx, cy), largest_contour
     
-    def process_single_image(self, image, background_avg, original_color=None, draw_results=False):
+    def process_single_image(self, image, background_avg, original_color=None, draw_results=False, frame_idx=0, save_steps=False):
         """
         Tek bir görüntüyü tüm işlem hattından geçir
         
@@ -136,6 +153,8 @@ class ObjectDetector:
             background_avg: Arka plan ortalaması
             original_color: Orijinal renkli görüntü (varsa)
             draw_results: Tespit sonuçlarını çizilsin mi
+            frame_idx: Frame numarası (kaydetme için)
+            save_steps: Her adımı ayrı klasöre kaydet
             
         Returns:
             Tüm işlem aşamalarını içeren sözlük
@@ -166,6 +185,23 @@ class ObjectDetector:
                 cv2.putText(result_img, f"({center[0]},{center[1]})", 
                            (center[0]+10, center[1]-10),
                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 0, 0), 1)
+        
+        # Her adımı ayrı klasörlere kaydet (ödev gereksinimi)
+        if save_steps:
+            filename = f"frame_{frame_idx:04d}.jpg"
+            
+            # 1. Orijinal
+            if original_color is not None:
+                cv2.imwrite(os.path.join(self.output_folders['original'], filename), original_color)
+            
+            # 2. Background Removed
+            cv2.imwrite(os.path.join(self.output_folders['background_removed'], filename), foreground)
+            
+            # 3. Cleaned
+            cv2.imwrite(os.path.join(self.output_folders['cleaned'], filename), cleaned)
+            
+            # 4. Detected
+            cv2.imwrite(os.path.join(self.output_folders['detected'], filename), result_img)
         
         return {
             'original': original_color if original_color is not None else image,
@@ -249,23 +285,31 @@ class ObjectDetector:
         
         # Tüm frame'lerde nesneyi takip et
         print(f"\nTüm {len(images_gray)} frame'de nesne takip ediliyor...")
+        print("Her frame için işlem adımları ayrı klasörlere kaydediliyor...")
         
         tracking_results = []  # Her frame'in sonuçlarını sakla
         
         # Her frame'i işle
         for idx, (img_gray, img_color) in enumerate(zip(images_gray, images_color)):
             # Gri görüntüde işlem yap, sonucu renkli görüntü üzerinde göster
+            # save_steps=True ile her adımı kaydet
             results = self.process_single_image(img_gray, self.background_avg, 
-                                                original_color=img_color, draw_results=True)
+                                                original_color=img_color, 
+                                                draw_results=True,
+                                                frame_idx=idx,
+                                                save_steps=True)
             tracking_results.append(results)
             
-            # İlerlemeyi göster (her 10 frame'de bir)
+            # İlerlemeyi göster (her 10 frame'de bir) to show progress every 10 frames
             if idx % 10 == 0:
-                print(f"İşlenen frame: {idx}/{len(images_gray)}")
+                print(f"İşlenen frame: {idx}/{len(images_gray)} - Adımlar kaydedildi")
         
-        print(f"Tüm {len(images_gray)} frame için takip tamamlandı")
+        print(f"\nTüm {len(images_gray)} frame için takip tamamlandı")
+        print(f"Her frame'in işlem adımları ayrı klasörlerde saklandı:")
+        for key, folder in self.output_folders.items():
+            print(f"  - {folder}/")
         
-        # Örnek frame görselleştirmesi (dizinin ortasından)
+        # Örnek frame görselleştirmesi (dizinin ortasından) to show sample visualization from middle frame
         sample_idx = len(images_gray) // 2
         sample_results = tracking_results[sample_idx]
         
@@ -275,12 +319,12 @@ class ObjectDetector:
         else:
             print("Nesne tespit edilemedi")
         
-        # Sonuçları görselleştir
+        # Sonuçları görselleştir to show visualization
         if visualize:
             save_path = 'detection_results.png' if save_results else None
             self.visualize_results(sample_results, save_path)
         
-        # Takip videosu oluştur
+        # Takip videosu oluştur to create tracking video
         if save_video and len(tracking_results) > 0:
             self.create_tracking_video(tracking_results, 'tracking_video.mp4')
         
@@ -339,23 +383,43 @@ class ObjectDetector:
         # X ve Y koordinatlarını ayır
         x_coords = [c[0] for c in centers]
         y_coords = [c[1] for c in centers]
+        frame_numbers = list(range(len(centers)))  # Frame numaraları
         
-        # Grafik oluştur
-        plt.figure(figsize=(10, 6))
-        # Mavi çizgi ve noktalarla yolu çiz
-        plt.plot(x_coords, y_coords, 'b-o', markersize=3, linewidth=1, label='Hareket Yolu')
-        # Başlangıç noktası (yeşil)
-        plt.scatter(x_coords[0], y_coords[0], c='green', s=100, marker='o', label='Başlangıç', zorder=5)
-        # Bitiş noktası (kırmızı)
-        plt.scatter(x_coords[-1], y_coords[-1], c='red', s=100, marker='x', label='Bitiş', zorder=5)
+        # 2 ayrı grafik oluştur: X-Y düzlemi ve Zaman-Pozisyon grafikleri
+        fig = plt.figure(figsize=(16, 6))
         
-        plt.xlabel('X Pozisyonu (piksel)')
-        plt.ylabel('Y Pozisyonu (piksel)')
-        plt.title('Nesne Hareket Yolu')
-        plt.legend()
-        plt.grid(True, alpha=0.3)  # Yarı şeffaf grid çizgileri
-        plt.gca().invert_yaxis()  # Y eksenini ters çevir (görüntü koordinatlarına uygun)
+        # SOL PANEL: X-Y düzleminde hareket yolu (2D görünüm)
+        ax1 = plt.subplot(1, 2, 1)
+        ax1.plot(x_coords, y_coords, 'b-o', markersize=3, linewidth=1, label='Hareket Yolu')
+        ax1.scatter(x_coords[0], y_coords[0], c='green', s=150, marker='o', 
+                   label='Başlangıç', zorder=5, edgecolors='black', linewidths=2)
+        ax1.scatter(x_coords[-1], y_coords[-1], c='red', s=150, marker='x', 
+                   label='Bitiş', zorder=5, linewidths=3)
+        ax1.set_xlabel('X Pozisyonu (piksel)', fontsize=12)
+        ax1.set_ylabel('Y Pozisyonu (piksel)', fontsize=12)
+        ax1.set_title('Nesne Hareket Yolu (X-Y Düzlemi)', fontsize=14, fontweight='bold')
+        ax1.legend(loc='best')
+        ax1.grid(True, alpha=0.3)
+        ax1.invert_yaxis()  # Y eksenini ters çevir
+        ax1.set_aspect('equal', adjustable='box')  # Eşit ölçek
         
+        # SAĞ PANEL: Zaman-Pozisyon grafikleri (X ve Y ayrı ayrı)
+        ax2 = plt.subplot(1, 2, 2)
+        ax2.plot(frame_numbers, x_coords, 'b-o', markersize=4, linewidth=2, 
+                label='X Pozisyonu', alpha=0.7)
+        ax2.plot(frame_numbers, y_coords, 'r-s', markersize=4, linewidth=2, 
+                label='Y Pozisyonu', alpha=0.7)
+        ax2.scatter(frame_numbers[0], x_coords[0], c='green', s=150, marker='o', 
+                   zorder=5, edgecolors='black', linewidths=2)
+        ax2.scatter(frame_numbers[0], y_coords[0], c='green', s=150, marker='o', 
+                   zorder=5, edgecolors='black', linewidths=2)
+        ax2.set_xlabel('Frame Numarası', fontsize=12)
+        ax2.set_ylabel('Pozisyon (piksel)', fontsize=12)
+        ax2.set_title('Zaman-Pozisyon Grafiği', fontsize=14, fontweight='bold')
+        ax2.legend(loc='best')
+        ax2.grid(True, alpha=0.3)
+        
+        plt.tight_layout()
         plt.savefig(output_path, dpi=150, bbox_inches='tight')
         print(f"Hareket yolu grafiği kaydedildi: {output_path}")
         plt.close()  # Belleği temizle
