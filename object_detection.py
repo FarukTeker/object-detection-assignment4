@@ -327,6 +327,8 @@ class ObjectDetector:
         # Takip videosu oluştur to create tracking video
         if save_video and len(tracking_results) > 0:
             self.create_tracking_video(tracking_results, 'tracking_video.mp4')
+            # 4-panel birleşik video oluştur (Original, Background Removed, Cleaned, Detected)
+            self.create_combined_video(tracking_results, 'combined_process_video.mp4')
         
         # Hareket yolu grafiğini oluştur
         if save_results:
@@ -362,6 +364,89 @@ class ObjectDetector:
         
         out.release()  # Video dosyasını kapat
         print(f"Takip videosu kaydedildi: {output_path}")
+    
+    def create_combined_video(self, tracking_results, output_path, fps=10):
+        """
+        4 işlem adımını (Original, Background Removed, Cleaned, Detected) 
+        2x2 grid'de gösteren birleşik video oluştur
+        
+        Args:
+            tracking_results: Her frame için sonuç sözlüklerinin listesi
+            output_path: Çıktı videosunun kaydedileceği yol
+            fps: Çıktı videosu için saniyedeki frame sayısı
+        """
+        print(f"\nBirleşik 4-panel video oluşturuluyor...")
+        
+        if len(tracking_results) == 0:
+            print("Video oluşturmak için sonuç yok")
+            return
+        
+        # İlk frame'den boyutları al
+        first_result = tracking_results[0]
+        h, w = first_result['detected'].shape[:2]
+        
+        # 2x2 grid için toplam boyut (her panel yarı boyutta)
+        grid_width = w * 2
+        grid_height = h * 2
+        
+        # Video yazıcı oluştur
+        fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+        out = cv2.VideoWriter(output_path, fourcc, fps, (grid_width, grid_height))
+        
+        # Her frame için 2x2 grid oluştur
+        for idx, result in enumerate(tracking_results):
+            # 1. Original (renkli)
+            original = result['original']
+            if len(original.shape) == 2:  # Gri ise renkli yap
+                original = cv2.cvtColor(original, cv2.COLOR_GRAY2BGR)
+            
+            # 2. Background Removed (gri -> renkli)
+            bg_removed = cv2.cvtColor(result['background_removed'], cv2.COLOR_GRAY2BGR)
+            
+            # 3. Cleaned (gri -> renkli)
+            cleaned = cv2.cvtColor(result['cleaned'], cv2.COLOR_GRAY2BGR)
+            
+            # 4. Detected (zaten renkli)
+            detected = result['detected']
+            
+            # Başlık ekle
+            font = cv2.FONT_HERSHEY_SIMPLEX
+            font_scale = 0.7
+            font_thickness = 2
+            color = (255, 255, 255)
+            bg_color = (0, 0, 0)
+            
+            def add_title(img, text):
+                img = img.copy()
+                # Siyah arka plan kutusu
+                cv2.rectangle(img, (0, 0), (w, 40), bg_color, -1)
+                # Beyaz metin
+                cv2.putText(img, text, (10, 28), font, font_scale, color, font_thickness)
+                return img
+            
+            original = add_title(original, "INPUT")
+            bg_removed = add_title(bg_removed, "BACKGROUND REMOVED")
+            cleaned = add_title(cleaned, "CLEANED")
+            detected = add_title(detected, "DETECTED")
+            
+            # Frame numarasını detected'a ekle
+            frame_text = f"Frame: {idx+1}/{len(tracking_results)}"
+            cv2.putText(detected, frame_text, (10, h-10), font, 0.5, (255, 255, 0), 1)
+            
+            # Üst satır: Original | Background Removed
+            top_row = np.hstack([original, bg_removed])
+            
+            # Alt satır: Cleaned | Detected
+            bottom_row = np.hstack([cleaned, detected])
+            
+            # 2x2 grid birleştir
+            grid = np.vstack([top_row, bottom_row])
+            
+            # Videoya yaz
+            out.write(grid)
+        
+        out.release()
+        print(f"Birleşik 4-panel video kaydedildi: {output_path}")
     
     def plot_trajectory(self, tracking_results, output_path):
         """
